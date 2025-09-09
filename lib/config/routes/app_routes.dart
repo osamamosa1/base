@@ -2,6 +2,7 @@ import 'package:almottaheda/features/payment/presentation/screens/my_cart_screen
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../features/home/presentation/screens/home_screen.dart';
 import '/core/params/auth_params.dart';
 import '/features/auth/domain/entities/ads_entity.dart';
 import '/features/auth/presentation/cubit/ads_cubit/ads_cubit.dart';
@@ -196,7 +197,7 @@ class AppRoutes {
           builder: (BuildContext context) {
             return BlocProvider(
               create: (context) => _sl<AdsCubit>()..getData(),
-              child: const MyCartView(),
+              child:  MapCartExample(),
             );
           },
         );

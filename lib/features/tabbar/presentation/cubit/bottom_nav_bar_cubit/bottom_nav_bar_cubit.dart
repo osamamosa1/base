@@ -18,7 +18,7 @@ class BottomNavBarCubit extends Cubit<BottomNavBarState> {
 
   int currentIndex = 0;
   final List<Widget> screens = [
-    const HomeScreen(),
+    const SettingsScreen(),
     MultiBlocProvider(
       providers: [
         BlocProvider(

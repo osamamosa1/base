@@ -5,6 +5,7 @@ import 'package:almottaheda/features/payment/data/models/amount_model/details.da
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_paypal_payment/flutter_paypal_payment.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 
 import '../../../../core/widgets/custom_button.dart';
 import '../../data/models/amount_model/paypal_amount_model.dart';
@@ -68,20 +69,31 @@ class CustomButtonBlocConsumer extends StatelessWidget {
   }
 
   ({PaypalAmountModel amount, ItemListModel itemList}) getTransctionsData(){
-     var paypalAmount=PaypalAmountModel(total: amount, currency: 'USD', details: Details(shippingDiscount: 0,shipping: '0',subtotal: amount));
-     List<OrderItemModel> orders=[
-       OrderItemModel(
-           quantity: 1,
-           currency: 'USD',
-           name: 'apple',
-           price: '25'
-       ), OrderItemModel(
-           quantity: 1,
-           currency: 'USD',
-           name: 'shoes',
-           price: '25'
-       )
-     ];
+    final box = Hive.box("cartBox");
+    final cart = List<Map<String, dynamic>>.from(
+      Hive.box("cartBox").get("cart", defaultValue: []),
+    );
+    final total = box.get("total", defaultValue: 0);
+    final orders = cart.map((item) {
+      return OrderItemModel(
+        quantity: item["qty"],
+        currency: item["currency"],
+        name: item["name"],
+        price: item["price"].toString(),
+      );
+    }).toList();
+
+    // إنشاء PaypalAmountModel
+    var paypalAmount = PaypalAmountModel(
+      total: total.toString(),
+      currency: 'USD',
+      details: Details(
+        shippingDiscount: 0,
+        shipping: '0',
+        subtotal: total.toString(),
+      ),
+    );
+
      var paypalItemList=ItemListModel(orders: orders);
      return (amount: paypalAmount, itemList: paypalItemList);
   }
@@ -124,7 +136,7 @@ class CustomButtonBlocConsumer extends StatelessWidget {
           Navigator.pushAndRemoveUntil(
             context,
             MaterialPageRoute(builder: (context) {
-              return const MyCartView();
+              return const MyCartScreen();
             }),
                 (route) {
               return false;

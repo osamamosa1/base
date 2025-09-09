@@ -1,230 +1,157 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:shimmer/shimmer.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:hive_flutter/adapters.dart';
+import 'package:latlong2/latlong.dart';
 
-import '/config/locale/app_localizations.dart';
-import '/config/routes/app_routes.dart';
-import '/core/services/local_database/database_helper.dart';
-import '/core/usecases/usecase.dart';
-import '/core/utils/values/assets.dart';
-import '/core/utils/values/text_styles.dart';
-import '/core/widgets/custom_alert.dart';
-import '/core/widgets/gaps.dart';
-import '/features/home/domain/entity/user_profile_entity.dart';
-import '/features/home/presentation/cubit/get_vendor_info_cubit/get_vendor_info_cubit.dart';
-import '/features/home/presentation/cubit/get_vendor_info_cubit/get_vendor_info_state.dart';
-import '/features/home/presentation/cubit/home_cubit/home_cubit_cubit.dart';
-import '/features/home/presentation/widgets/first_row_item.dart';
-import '/features/home/presentation/widgets/second_row_item.dart';
-import '/injection_container.dart';
+import '../../../payment/presentation/screens/my_cart_screen.dart';
 
-class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
-
+class MapCartExample extends StatefulWidget {
   @override
-  State<HomeScreen> createState() => _HomeScreenState();
+  _MapCartExampleState createState() => _MapCartExampleState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
-  @override
-  void initState() {
-    context.read<HomeCubit>().getTermsSalesReturns(NoParams());
-    context.read<GetVendorInfoCubit>().getVendorInfo(NoParams());
-    // getlist();
-    super.initState();
+class _MapCartExampleState extends State<MapCartExample> {
+  final MapController _mapController = MapController();
+  Map<int, int> _cart = {}; // itemIndex -> quantity
+  List<Marker> _markers = [];
+
+  // Example data
+  final List<Map<String, dynamic>> _items = [
+    {"name": "head_phone","price": 1200, "lat": 30.0444, "lng": 31.2357, "image": "assets/images/head_phone.jpg"}, // Cairo
+    {"name": "head_phone","price": 900, "lat": 29.9753, "lng": 31.1376, "image": "assets/images/head_phone.jpg"},  // Giza
+    {"name": "head_phone","price": 1500, "lat": 31.2001, "lng": 29.9187, "image": "assets/images/head_phone.jpg"}, // Alexandria
+    {"name": "head_phone","price": 1000, "lat": 30.0444, "lng": 31.2337, "image": "assets/images/head_phone.jpg"}, // Cairo
+  ];
+
+  int get total {
+    int sum = 0;
+    _cart.forEach((index, qty) {
+      sum += (_items[index]["price"] as int) * qty;
+    });
+    return sum;
   }
 
-  getlist() async {
-    final List<Map<String, dynamic>> list = await DBHelper.getList();
-    if (list.isNotEmpty) {
-      if (mounted) {
-        CustomAlert().showAlertDialog(
-          isDismissible: false,
-          context: context,
-          image: ImgAssets.cancelIcon,
-          color: colors.main,
-          title: 'warningTitle'.tr,
-          subTitle: 'pendingRequestsWarning'.tr,
-          btnTitle: 'add',
-          onpress: () {
-            Navigator.of(context).pop();
-            Navigator.pushNamed(context, Routes.offlineListRoute);
-          },
-        );
+  void _updateCart(int index, int delta) {
+    setState(() {
+      final currentQty = _cart[index] ?? 0;
+      final newQty = (currentQty + delta).clamp(0, 99);
+      if (newQty == 0) {
+        _cart.remove(index);
+      } else {
+        _cart[index] = newQty;
       }
-    }
+
+      // update map marker & location
+      final item = _items[index];
+      final location = LatLng(item["lat"], item["lng"]);
+      _markers = [
+        Marker(
+          width: 80,
+          height: 80,
+          point: location,
+          child: const Icon(Icons.location_on, color: Colors.red, size: 40),
+        ),
+      ];
+      _mapController.move(location, 12);
+    });
+  }
+
+  Future<void> _saveCart() async {
+    final box = await Hive.openBox("cartBox");
+    List<Map<String, dynamic>> cartItems = [];
+    _cart.forEach((index, qty) {
+      final product = _items[index];
+      cartItems.add({
+        "name": product["name"],
+        "price": product["price"],
+        "currency": "USD",
+        "qty": qty,
+      });
+    });
+    await box.put("cart", cartItems);
+    await box.put("total", total);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text("Cart saved successfully ✅")),
+    );
+    Navigator.push(context, MaterialPageRoute(builder: (context)=>MyCartScreen()));
   }
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      children: [
-        /// Background bubble (extends behind status bar)
-        Positioned(
-          top: -135.h,
-          left: -80.h,
-          right: 230.h,
-          child: Transform.rotate(
-            angle: 160.87 * (pi / 180),
-            child: ClipOval(
-              child: Image.asset(
-                'assets/images/bubble 3.png',
-                width: 320.w,
-                height: 250.h,
-                fit: BoxFit.cover,
-              ),
+    final double mapHeight = MediaQuery.of(context).size.height * 0.3;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text("Total: \$${total}"),
+        backgroundColor: Colors.teal,
+      ),
+      body: Column(
+        children: [
+          // List on top
+          Expanded(
+            child: ListView.builder(
+              itemCount: _items.length,
+              itemBuilder: (context, index) {
+                final item = _items[index];
+                final qty = _cart[index] ?? 0;
+
+                return ListTile(
+                  // leading: Image.asset(item["image"], width: 50, height: 50),
+                  title: Text("Price: \$${item["price"]}"),
+                  subtitle: Text("Lat: ${item["lat"]}, Lng: ${item["lng"]}"),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.remove_circle, color: Colors.red),
+                        onPressed: () => _updateCart(index, -1),
+                      ),
+                      Text(qty.toString(), style: const TextStyle(fontSize: 18)),
+                      IconButton(
+                        icon: const Icon(Icons.add_circle, color: Colors.green),
+                        onPressed: () => _updateCart(index, 1),
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
           ),
-        ),
 
-        /// Main content (protected by SafeArea)
-        SafeArea(
-          child: Padding(
-            padding: EdgeInsets.all(15.h),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          // Map fixed size
+          SizedBox(
+            height: mapHeight,
+            child: FlutterMap(
+              mapController: _mapController,
+              options: MapOptions(
+                initialCenter: LatLng(30.0444, 31.2357), // Cairo default
+                initialZoom: 6,
+              ),
               children: [
-                BlocBuilder<GetVendorInfoCubit, GetVendorInfoState>(
-                  builder: (context, state) {
-                    if (state is GetVendorInfoLoadingState) {
-                      return buildVendorInfoShimmer();
-                    }
-                    if (state is GetVendorInfoSuccessState) {
-                      final vendorInfo = state.resp.data as MyProfileEntity;
-
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            vendorInfo.businessName ??
-                                '', //todo need city in response
-                            style: TextStyle(
-                              color: colors.textColor.withValues(alpha: 0.5),
-                            ),
-                          ),
-                          Gaps.vGap5,
-                          Text(
-                            vendorInfo.name ?? '',
-                            style: TextStyles.bold18(),
-                          ),
-                          Gaps.vGap5,
-                          Text(
-                            "${vendorInfo.city ?? ''} - ${vendorInfo.address ?? ''}", //todo need city in response
-                            style: TextStyle(
-                              color: colors.textColor.withValues(alpha: 0.5),
-                            ),
-                          ),
-                        ],
-                      );
-                    } else if (state is GetVendorInfoErrorState) {
-                      return Text(
-                        state.errorMessage.toString(),
-                        textAlign: TextAlign.center,
-                        style: TextStyles.regular12(color: colors.errorColor),
-                      );
-                    } else {
-                      return SizedBox();
-                    }
-                  },
+                TileLayer(
+                  urlTemplate: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+                  subdomains: const ['a', 'b', 'c'],
                 ),
-                Gaps.vGap78,
-                //-------------first row fatora----------------------------
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: List.generate(
-                    2,
-                    (index) => FirstRowItem(index: index),
-                  ),
-                ),
-                Gaps.vGap20,
-                //-------------------second row -----------
-                BlocBuilder<HomeCubit, HomeState>(
-                  builder: (context, state) {
-                    if (state is HomeLoadingState) {
-                      return Shimmer.fromColors(
-                        baseColor: Colors.grey.shade300, // light grey base
-                        highlightColor:
-                            Colors.grey.shade100, // brighter shimmer
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(child: _buildShimmerBox()),
-                            Gaps.hGap16,
-                            Expanded(child: _buildShimmerBox()),
-                          ],
-                        ),
-                      );
-                    } else if (state is HomeSuccessState) {
-                      return Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: List.generate(
-                          2,
-                          (index) => SecondRowItem(
-                            index: index,
-                            totalSold: state.termsSalesReturnsEntity.totalSold,
-                            returnPercentage:
-                                state
-                                    .termsSalesReturnsEntity
-                                    .returnPercentage ??
-                                0,
-                          ),
-                        ),
-                      );
-                    } else if (state is HomeErrorState) {
-                      return Text(
-                        state.errorMessage.toString(),
-                        textAlign: TextAlign.center,
-                        style: TextStyles.regular12(color: colors.errorColor),
-                      );
-                    } else {
-                      return SizedBox();
-                    }
-                  },
-                ),
+                MarkerLayer(markers: _markers),
               ],
             ),
           ),
-        ),
-      ],
-    );
-  }
 
-  Widget _buildShimmerBox() {
-    return Container(
-      height: 162.h,
-      width: 165.w, // Adjust width as needed
-      decoration: BoxDecoration(
-        color: colors.textColor.withValues(alpha: 100),
-        borderRadius: BorderRadius.circular(15.r),
-      ),
-    );
-  }
-
-  Widget buildVendorInfoShimmer() {
-    return Shimmer.fromColors(
-      baseColor: Colors.grey.shade300,
-      highlightColor: Colors.grey.shade100,
-      child: Row(
-        children: [
-          Container(
-            width: 50.r,
-            height: 50.r,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: Colors.white,
+          // Save button at bottom
+          Padding(
+            padding: const EdgeInsets.all(12.0),
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                minimumSize: const Size(double.infinity, 50),
+                backgroundColor: Colors.teal,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              icon: const Icon(Icons.save, color: Colors.white),
+              label: const Text("Save Cart", style: TextStyle(color: Colors.white, fontSize: 18)),
+              onPressed: _saveCart,
             ),
-          ),
-          Gaps.hGap10,
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(width: 120.w, height: 18.h, color: Colors.white),
-              SizedBox(height: 5.h),
-              Container(width: 90.w, height: 14.h, color: Colors.white),
-            ],
           ),
         ],
       ),

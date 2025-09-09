@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_stripe/flutter_stripe.dart';
+import 'package:hive_flutter/adapters.dart';
 
 import '/core/services/local_database/database_helper.dart';
 import '/core/services/notifications/notification_service.dart';
@@ -36,7 +37,7 @@ Future<void> main() async {
   Bloc.observer = AppBlocObserver();
   dioConsumer.updateDeviceTypeHeader();
   NotificationService.instance.initialize();
-
+  await Hive.initFlutter();
   await DBHelper.initDB();
   Stripe.publishableKey = ApiKeys.publishKey;
   runApp(const App());
